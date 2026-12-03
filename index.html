@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notification Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#10131b;--panel:#1b2130;--line:#30394d;--accent:#8b7cff;--muted:#aab3c5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#252044,#10131b 48%);font:16px system-ui;color:#f4f5fb;min-height:100vh;padding:28px 16px}
+main{max-width:760px;margin:auto}.top{margin-bottom:22px}.top h1{margin:0;font-size:30px}.top p{color:var(--muted);margin:6px 0}
+.panel{background:#1b2130eF;border:1px solid var(--line);border-radius:18px;padding:20px;margin:14px 0;box-shadow:0 12px 35px #0003}
+label{display:block;font-size:14px;color:#c8cee0;margin:13px 0 6px}
+input,textarea{width:100%;border:1px solid var(--line);background:#111622;color:white;border-radius:10px;padding:12px;font:inherit}
+textarea{min-height:86px;resize:vertical}input[type=file]{padding:9px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+button{border:0;border-radius:11px;padding:12px 16px;font:600 15px system-ui;cursor:pointer}
+.primary{background:var(--accent);color:white}.secondary{background:#30394d;color:white}.stop{background:#a94455;color:white}
+.buttons{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+#status{color:#c8cee0;margin-top:14px;min-height:24px}
+.preview{display:flex;gap:12px;align-items:center;background:#111622;border:1px solid var(--line);padding:12px;border-radius:12px;margin-top:14px}
+.preview img{width:56px;height:56px;object-fit:cover;border-radius:9px;display:none}
+.small{font-size:13px;color:var(--muted);line-height:1.5}
+.pill{display:inline-block;background:#302c50;color:#d9d3ff;padding:5px 9px;border-radius:99px;font-size:12px}
+@media(max-width:540px){.row{grid-template-columns:1fr}.panel{padding:16px}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <span class="pill">CHROME NOTIFICATION TOOL</span>
+    <h1>Notification Studio</h1>
+    <p>Create and preview your own desktop notifications.</p>
+  </header>
+
+  <section class="panel">
+    <h2>Notification content</h2>
+    <label for="title">Title</label>
+    <input id="title" maxlength="80" value="Hello from my Chromebook">
+    <label for="message">Message</label>
+    <textarea id="message" maxlength="240">This is a custom Chrome notification.</textarea>
+    <label for="imageFile">Optional image (used in the page preview)</label>
+    <input id="imageFile" type="file" accept="image/*">
+    <div class="preview">
+      <img id="previewImg" alt="Uploaded image preview">
+      <div><strong id="previewTitle">Hello from my Chromebook</strong><div class="small" id="previewMessage">This is a custom Chrome notification.</div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Repeat settings</h2>
+    <div class="row">
+      <div>
+        <label for="interval">Repeat interval (seconds)</label>
+        <input id="interval" type="number" min="30" max="3600" value="60">
+      </div>
+      <div>
+        <label for="count">Maximum notifications</label>
+        <input id="count" type="number" min="1" max="20" value="5">
+      </div>
+    </div>
+    <p class="small">For a considerate test, the minimum interval is 30 seconds and each run is limited to 20 notifications. Keep notifications to your own device.</p>
+    <div class="buttons">
+      <button class="primary" id="test">Send test notification</button>
+      <button class="secondary" id="start">Start scheduled notifications</button>
+      <button class="stop" id="stop" disabled>Stop</button>
+    </div>
+    <div id="status" role="status">Ready. Allow notifications when Chrome asks.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Important</h2>
+    <p class="small">This page uses Chrome's Notification API. Open it from your GitHub Pages HTTPS address, then allow notifications when prompted. Browsers may limit or group repeated notifications. Standard web notifications do not reliably display an uploaded custom image; the image above is shown in the page preview instead.</p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let timer = null, sent = 0, limit = 0, imageUrl = null;
+
+function updatePreview(){
+  $('previewTitle').textContent = $('title').value || 'Notification';
+  $('previewMessage').textContent = $('message').value;
+}
+$('title').addEventListener('input', updatePreview);
+$('message').addEventListener('input', updatePreview);
+$('imageFile').addEventListener('change', () => {
+  if(imageUrl) URL.revokeObjectURL(imageUrl);
+  const file = $('imageFile').files[0];
+  imageUrl = file ? URL.createObjectURL(file) : null;
+  $('previewImg').src = imageUrl || '';
+  $('previewImg').style.display = imageUrl ? 'block' : 'none';
+});
+
+async function permission(){
+  if(!('Notification' in window)){
+    $('status').textContent = 'This browser does not support web notifications.';
+    return false;
+  }
+  if(Notification.permission === 'granted') return true;
+  if(Notification.permission === 'denied'){
+    $('status').textContent = 'Notifications are blocked. Change this site’s permission in Chrome settings.';
+    return false;
+  }
+  const result = await Notification.requestPermission();
+  if(result !== 'granted'){
+    $('status').textContent = 'Notification permission was not granted.';
+    return false;
+  }
+  return true;
+}
+function sendOne(){
+  const title = $('title').value.trim() || 'Notification';
+  const body = $('message').value.trim();
+  try{
+    new Notification(title,{body,tag:'notification-studio'});
+    sent++;
+    $('status').textContent = `Sent ${sent} of ${limit || 1}.`;
+  }catch(e){
+    $('status').textContent = 'Could not show notification. Check Chrome site permissions.';
+    stopRun();
+  }
+}
+$('test').addEventListener('click', async () => {
+  if(await permission()){ limit=1; sent=0; sendOne(); }
+});
+function stopRun(){
+  if(timer){clearInterval(timer);timer=null;}
+  $('start').disabled=false;
+  $('stop').disabled=true;
+}
+$('start').addEventListener('click', async () => {
+  if(timer) return;
+  if(!await permission()) return;
+  const interval = Math.max(30,Math.min(3600,Number($('interval').value)||60));
+  limit = Math.max(1,Math.min(20,Number($('count').value)||1));
+  $('interval').value=interval;
+  $('count').value=limit;
+  sent=0;
+  $('start').disabled=true;
+  $('stop').disabled=false;
+  sendOne();
+  if(sent>=limit){stopRun();return;}
+  timer=setInterval(()=>{
+    if(sent>=limit){stopRun();$('status').textContent=`Finished: sent ${sent} notifications.`;return;}
+    sendOne();
+    if(sent>=limit){stopRun();$('status').textContent=`Finished: sent ${sent} notifications.`;}
+  },interval*1000);
+});
+$('stop').addEventListener('click',()=>{
+  stopRun();
+  $('status').textContent=`Stopped. Sent ${sent} notification(s).`;
+});
+updatePreview();
+</script>
+</body>
+</html>
